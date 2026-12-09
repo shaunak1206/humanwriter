@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>humanwriter: train a model to write like you</title>
+<meta name="description" content="A step-by-step, $0 recipe for fine-tuning a small model that writes like a person, and like you. Includes an MCP server and a tool for packaging your own writing.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #F7F9F6;
+  --ink: #18233F;
+  --graphite: #5A6372;
+  --rule: #BCD0E6;
+  --margin: #D2463C;
+  --marker: #FFE566;
+  --sheet: #FFFFFF;
+  --gutter: 5.5rem;
+  --line: 2rem;
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --body: "Literata", Georgia, "Times New Roman", serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+/* the notebook's red margin line runs the whole page */
+.page {
+  position: relative;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 6rem calc(var(--gutter) + 2rem);
+}
+.page::before {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0;
+  left: var(--gutter);
+  width: 2px;
+  background: var(--margin);
+  opacity: .75;
+}
+a { overflow-wrap: anywhere; color: var(--ink); text-decoration-color: var(--margin); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { background: var(--marker); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+
+h1, h2, h3 { font-family: var(--display); line-height: 1.05; letter-spacing: -0.02em; margin: 0; }
+h1 { font-size: clamp(2.75rem, 8vw, 5.5rem); font-weight: 700; max-width: 11ch; }
+h2 { font-size: clamp(1.9rem, 4vw, 2.75rem); font-weight: 700; margin-bottom: 1rem; }
+h3 { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
+p { margin: 0 0 1rem; max-width: 66ch; }
+.small { font-size: .95rem; color: var(--graphite); }
+
+header.top { padding: 4.5rem 0 3rem; }
+.lede { font-size: 1.3rem; line-height: 1.5; max-width: 34ch; margin: 1.75rem 0 2rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.btn {
+  display: inline-block;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.05rem;
+  padding: .7rem 1.15rem;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--paper);
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover { background: var(--margin); border-color: var(--margin); color: #fff; }
+.btn.quiet { background: transparent; color: var(--ink); }
+.btn.quiet:hover { background: var(--marker); border-color: var(--ink); color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+section { padding: 3.5rem 0 1rem; }
+
+/* notes in, checked drafts out */
+.demo { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 2.5rem; align-items: start; margin: 2rem 0 1rem; }
+.ruled {
+  background-color: var(--sheet);
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px), var(--rule) var(--line));
+  background-position: 0 .55rem;
+  line-height: var(--line);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+}
+.notes { padding: .55rem 1.25rem 1.1rem; font-style: italic; color: var(--graphite); transform: rotate(-1.2deg); }
+.notes b { font-style: normal; font-family: var(--display); color: var(--ink); }
+.drafts { display: grid; gap: .9rem; }
+.slip { background: var(--sheet); border: 1px solid var(--rule); border-radius: 2px; padding: .9rem 1.1rem; }
+.slip p { margin: 0; }
+.slip .verdict { font-family: var(--display); font-weight: 700; font-size: .95rem; margin-bottom: .3rem; }
+.slip.out { color: var(--graphite); }
+.slip.out .verdict { color: var(--margin); }
+.slip.kept mark { background: var(--marker); color: inherit; padding: .1em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.checks { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; margin-top: .6rem; font-size: .92rem; color: var(--graphite); }
+.checks span::before { content: "✓ "; color: var(--ink); font-weight: 700; }
+
+/* the steps: numbers sit in the notebook gutter */
+ol.steps { list-style: none; margin: 2rem 0 0; padding: 0; counter-reset: step; }
+ol.steps > li { position: relative; counter-increment: step; padding: 0 0 2.25rem; }
+ol.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: calc(-1 * var(--gutter) - 2rem);
+  width: calc(var(--gutter) - .9rem);
+  text-align: right;
+  top: -.35rem;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 2.1rem;
+  line-height: 1;
+  color: var(--margin);
+}
+ol.steps h3 { margin-bottom: .35rem; }
+ol.steps p { margin-bottom: .6rem; }
+.cmd { display: flex; align-items: stretch; max-width: 46rem; margin: .5rem 0; border: 1px solid var(--ink); border-radius: 3px; background: var(--sheet); }
+.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: pre; padding: .6rem .85rem; font-family: var(--mono); font-size: .86rem; line-height: 1.5; }
+.cmd button { flex: none; border: 0; border-left: 1px solid var(--ink); background: transparent; color: var(--ink); font-family: var(--display); font-weight: 700; font-size: .85rem; padding: 0 .85rem; cursor: pointer; border-radius: 0 2px 2px 0; }
+.cmd button:hover { background: var(--marker); }
+code.inline { font-family: var(--mono); font-size: .88em; background: var(--sheet); border: 1px solid var(--rule); border-radius: 2px; padding: .05em .3em; }
+
+/* guidance */
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem; margin-top: 1.5rem; }
+.two ul { margin: .5rem 0 0; padding-left: 1.15rem; }
+.two li { margin-bottom: .45rem; }
+.two .no h3 { text-decoration: underline wavy var(--margin); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+table { border-collapse: collapse; width: 100%; max-width: 46rem; margin: 1.25rem 0; font-size: .98rem; }
+th, td { text-align: left; padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--display); font-weight: 700; border-bottom: 2px solid var(--ink); }
+
+/* the sample tool */
+.tool { margin-top: 1.5rem; max-width: 46rem; }
+.field { margin-bottom: 1.1rem; }
+.field label, .field .label { display: block; font-family: var(--display); font-weight: 700; margin-bottom: .3rem; }
+.field .hint { display: block; font-size: .92rem; color: var(--graphite); margin-bottom: .35rem; }
+select, input[type=text], textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  padding: .55rem .7rem;
+  background: var(--sheet);
+}
+textarea.ruled { min-height: calc(var(--line) * 7 + 1.1rem); padding: .55rem 1rem; resize: vertical; border-color: var(--ink); }
+.row { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 1rem; }
+.drop { border: 2px dashed var(--ink); border-radius: 3px; padding: 1rem; text-align: center; background: transparent; }
+.drop.over { background: var(--marker); }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop label { font-family: var(--display); font-weight: 700; text-decoration: underline; text-decoration-color: var(--margin); text-decoration-thickness: 2px; cursor: pointer; }
+.drop input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
+.tally { margin: 2rem 0 1rem; padding: 1rem 1.1rem; background: var(--sheet); border: 1px solid var(--ink); border-radius: 3px; }
+.tally strong { font-family: var(--display); font-size: 1.25rem; }
+.meter { position: relative; height: .9rem; margin: .8rem 0 .4rem; border: 1px solid var(--ink); border-radius: 2px; background: var(--paper); }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--marker); border-right: 1px solid var(--ink); }
+.meter b { position: absolute; top: -.3rem; bottom: -.3rem; width: 2px; background: var(--margin); }
+.meter-scale { display: flex; justify-content: space-between; font-size: .85rem; color: var(--graphite); }
+ul.pieces { list-style: none; padding: 0; margin: 1rem 0; }
+ul.pieces li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: .75rem; align-items: baseline; padding: .55rem 0; border-bottom: 1px solid var(--rule); }
+ul.pieces .fmt { font-family: var(--display); font-weight: 700; }
+ul.pieces .txt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+ul.pieces .why { display: block; font-size: .9rem; color: var(--margin); white-space: normal; }
+ul.pieces .ok { display: block; font-size: .9rem; color: var(--graphite); white-space: normal; }
+ul.pieces button { border: 0; background: none; font: inherit; font-size: .92rem; color: var(--ink); text-decoration: underline; text-decoration-color: var(--margin); cursor: pointer; padding: 0; }
+.empty { color: var(--graphite); font-style: italic; }
+
+footer { padding: 3rem 0 0; margin-top: 3rem; border-top: 2px solid var(--ink); }
+
+@media (max-width: 46rem) {
+  :root { --gutter: 2.6rem; }
+  .page { padding: 0 1.1rem 4rem calc(var(--gutter) + 1.1rem); }
+  header.top { padding-top: 3rem; }
+  .demo, .two, .row { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .notes { transform: none; }
+  ol.steps > li::before { left: calc(-1 * var(--gutter) - 1.1rem); width: calc(var(--gutter) - .5rem); font-size: 1.5rem; top: -.1rem; }
+  ul.pieces li { grid-template-columns: minmax(0, 1fr) auto; }
+  ul.pieces .fmt { grid-column: 1 / -1; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="top">
+  <h1>Train a model to write like you.</h1>
+  <p class="lede">A step-by-step recipe for fine-tuning a small model on real human writing and on your own. It costs $0 and runs from an 8&nbsp;GB laptop.</p>
+  <div class="actions">
+    <a class="btn" href="https://github.com/shaunak1206/humanwriter">Get the code on GitHub</a>
+    <a class="btn quiet" href="#samples">Package your writing</a>
+  </div>
+</header>
+
+<section aria-labelledby="how">
+  <h2 id="how">Rough notes in, checked drafts out</h2>
+  <p>You give the model a few words of notes. It writes several drafts, and each one has to pass four checks before you see it. Most drafts are thrown away. That is the whole trick.</p>
+  <div class="demo">
+    <div class="ruled notes" aria-label="Example notes">
+      <b>Your notes</b><br>
+      why do planes fly so high?<br>
+      thinner air means less drag,<br>
+      less fuel, above most weather
+    </div>
+    <div class="drafts">
+      <div class="slip out">
+        <p class="verdict">Thrown away: reads as AI</p>
+        <p>The grader scored it below the line for human writing.</p>
+      </div>
+      <div class="slip out">
+        <p class="verdict">Thrown away: made something up</p>
+        <p>It added a number that was not in the notes.</p>
+      </div>
+      <div class="slip kept">
+        <p class="verdict">Kept</p>
+        <p><mark>Planes fly in the troposphere/ stratosphere border because that's where it's thin enough to reduce drag, but not so thin that you can't get enough lift. Also you're above most of the weather so you don't have to deal with turbulence etc.</mark></p>
+        <div class="checks"><span>style rules</span><span>on the notes</span><span>reads as human</span><span>makes sense</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="small">The kept draft is real output from the run documented in the repository. The two rejected slips show the usual reasons a draft is dropped.</p>
+</section>
+
+<section aria-labelledby="steps">
+  <h2 id="steps">The eleven steps</h2>
+  <p>Each step is one command. The <a href="https://github.com/shaunak1206/humanwriter#readme">README</a> has the detail and what to expect from each. Allow a couple of hours, most of it waiting.</p>
+  <ol class="steps">
+    <li>
+      <h3>Install</h3>
+      <p>Clone the repository, make a virtual environment, and put your free Tinker key in <code class="inline">.env</code>.</p>
+      <div class="cmd"><code>git clone https://github.com/shaunak1206/humanwriter.git</code><button type="button">Copy</button></div>
+      <div class="cmd"><code>cd humanwriter &amp;&amp; python3 -m venv .venv &amp;&amp; .venv/bin/pip install -r requirements.txt</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Download the data</h3>
+      <p>About 1,600 pieces of real human writing across seven formats, plus two small detector models. All public.</p>
+      <div class="cmd"><code>.venv/bin/python download_data.py</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Add your own writing</h3>
+      <p>Put 20 to 40 pieces you wrote yourself in <code class="inline">my_voice/</code>, or build one file with <a href="#samples">the tool below</a>. Skip this step for a generic human voice.</p>
+      <div class="cmd"><code>.venv/bin/python prepare_my_samples.py</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Build the training set</h3>
+      <p>Pairs every piece with rough notes, and drops human text that happens to contain AI tells.</p>
+      <div class="cmd"><code>.venv/bin/python build_corpus.py</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Check the setup</h3>
+      <p>A three minute live test of the whole training path. Fix anything it flags before going on.</p>
+      <div class="cmd"><code>.venv/bin/python check_setup.py</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Train on human text</h3>
+      <p>Three passes on Tinker. Stop and restart whenever you like; it resumes.</p>
+      <div class="cmd"><code>.venv/bin/python train.py --stage sft</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Fit the grader</h3>
+      <p>The only step that does real work on your machine. It teaches a small classifier to tell human text from AI text, including your own model's misses.</p>
+      <div class="cmd"><code>.venv/bin/python probe.py fit --name v1 --extra runs/humanwriter_v1/negatives.jsonl</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Mine the best drafts and train again</h3>
+      <p>The first model writes thousands of drafts. The few that pass every check become extra training data for the final model.</p>
+      <div class="cmd"><code>.venv/bin/python train.py --stage rest</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Find your temperature</h3>
+      <p>Optional. Essays sampled too cold read as AI, and too hot they stop making sense. This shows you where your model sits.</p>
+      <div class="cmd"><code>.venv/bin/python exp_temp.py --temps 0.76 0.88 0.95 --logic</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Write</h3>
+      <p>Give it a format and your notes. Put every fact that must be true in the notes.</p>
+      <div class="cmd"><code>.venv/bin/python generate.py --format email --voice me --spark "ask prof for a one day extension, was sick"</code><button type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Connect it to your assistant</h3>
+      <p>An MCP server lets Claude Code, Codex or any MCP client draft with your model whenever you ask for writing.</p>
+      <div class="cmd"><code>claude mcp add --scope user humanwriter -- /full/path/to/humanwriter/run.sh</code><button type="button">Copy</button></div>
+    </li>
+  </ol>
+</section>
+
+<section aria-labelledby="what">
+  <h2 id="what">Which writing to add</h2>
+  <p>What you pick matters more than how much. The model copies whatever habits are in the pieces you give it, so they have to be yours.</p>
+  <div class="two">
+    <div>
+      <h3>Add</h3>
+      <ul>
+        <li>Answers you wrote for applications or surveys</li>
+        <li>Emails you actually sent</li>
+        <li>Discussion posts and explanations to a friend</li>
+        <li>Single paragraphs lifted from longer pieces</li>
+        <li>Anything from before you used AI tools</li>
+      </ul>
+    </div>
+    <div class="no">
+      <h3>Leave out</h3>
+      <ul>
+        <li>Anything an AI wrote or polished</li>
+        <li>Text an editor or teacher rewrote</li>
+        <li>Lists, tables, slides, code, résumé bullets</li>
+        <li>Templates and boilerplate</li>
+        <li>Secrets, and private details about other people</li>
+      </ul>
+    </div>
+  </div>
+  <table>
+    <thead><tr><th scope="col">Pieces</th><th scope="col">What to expect</th></tr></thead>
+    <tbody>
+      <tr><td>Under 15</td><td>Too thin. The model mostly writes in the generic human voice.</td></tr>
+      <tr><td>20 to 40</td><td>The tested range. The documented run used 22 paragraphs.</td></tr>
+      <tr><td>40 to 120</td><td>Likely a stronger voice. Not tested here.</td></tr>
+      <tr><td>Over 120</td><td>Starts to crowd out the general corpus. Keep your best 60.</td></tr>
+    </tbody>
+  </table>
+  <p>Twenty pieces on twenty subjects beat forty pieces on three. With a few dozen samples, expect a tint on a human voice and not a clone of you. The <a href="https://github.com/shaunak1206/humanwriter/blob/main/docs/WHAT_TO_UPLOAD.md">full guide</a> covers lengths, formats and how to describe your voice.</p>
+</section>
+
+<section aria-labelledby="samples">
+  <h2 id="samples">Package your writing</h2>
+  <p>Paste your pieces here and download one file for step 3. This runs in your browser. Nothing you paste is sent anywhere or saved, and it is gone when you close the tab.</p>
+
+  <div class="tool">
+    <div class="row">
+      <div class="field">
+        <label for="fmt">Format</label>
+        <select id="fmt">
+          <option value="paragraph">paragraph</option>
+          <option value="email">email</option>
+          <option value="reply">reply</option>
+          <option value="essay">essay</option>
+          <option value="tweet">tweet</option>
+          <option value="question">question</option>
+          <option value="story">story</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="spark">Your notes for this piece (optional)</label>
+        <input type="text" id="spark" autocomplete="off" placeholder="ask prof for extension, was sick tuesday, can send draft tonight">
+      </div>
+    </div>
+    <div class="field">
+      <label for="text">One piece of your writing</label>
+      <span class="hint" id="limit"></span>
+      <textarea id="text" class="ruled" aria-describedby="limit"></textarea>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="add">Add piece</button>
+    </div>
+    <p class="small" id="msg" role="status" aria-live="polite" style="margin-top:.6rem"></p>
+
+    <div class="field" style="margin-top:1.5rem">
+      <span class="label">Or add text files</span>
+      <div class="drop" id="drop">
+        <input type="file" id="files" accept=".txt,text/plain" multiple>
+        <label for="files">Choose .txt files</label> or drop them here. Each file becomes one piece in the format selected above.
+      </div>
+    </div>
+
+    <div class="tally" aria-live="polite">
+      <strong id="count">No pieces yet</strong>
+      <div class="meter" aria-hidden="true"><i id="bar" style="width:0"></i><b style="left:50%"></b></div>
+      <div class="meter-scale" aria-hidden="true"><span>0</span><span>20, the low end of the tested range</span><span>40</span></div>
+      <p class="small" id="advice" style="margin:.6rem 0 0">Add a piece to start. Aim for 20 to 40.</p>
+    </div>
+
+    <ul class="pieces" id="list"></ul>
+    <p class="empty" id="empty">Your pieces will be listed here with a check on each.</p>
+
+    <div class="actions">
+      <button type="button" class="btn" id="dl" disabled>Download samples.jsonl</button>
+    </div>
+    <p class="small" style="margin-top:.6rem">Put the file in <code class="inline">my_voice/</code> and run step 3. Pieces with a problem are left out of the download.</p>
+
+    <h3 style="margin-top:2.5rem">Describe your voice</h3>
+    <p class="small" style="margin-top:.4rem">One sentence of habits a reader could check: sentence length, punctuation, words you lean on. Adjectives like "engaging" give the model nothing to act on.</p>
+    <div class="row">
+      <div class="field">
+        <label for="vname">Your first name</label>
+        <input type="text" id="vname" autocomplete="off" placeholder="Alex">
+      </div>
+      <div class="field">
+        <label for="vdesc">How you write</label>
+        <input type="text" id="vdesc" autocomplete="off" placeholder="long plain sentences, few commas, repeats key nouns, plain last sentence">
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn quiet" id="dlv" disabled>Download voice.json</button>
+    </div>
+    <p class="small" style="margin-top:.6rem">Put it in the repository's top folder.</p>
+  </div>
+</section>
+
+<section aria-labelledby="limits">
+  <h2 id="limits">What it does not do</h2>
+  <p><strong>It invents details.</strong> Names, numbers and citations that are not in your notes get made up. Check every output against what you gave it.</p>
+  <p><strong>It is best of several, not one shot.</strong> In the documented run, about half of single drafts passed the grader. The checks pick the good ones.</p>
+  <p><strong>One detector was tested.</strong> Fourteen picked drafts were scanned on GPTZero and thirteen came back 100% human. That says little about other detectors, and detectors change.</p>
+  <p><strong>The rules still apply.</strong> Where a class, employer or publication has rules about AI help, they cover text made this way too.</p>
+</section>
+
+<footer>
+  <p>The method is <a href="https://huggingface.co/poseljacob/Inkling-2-Mini-tweet-v5">Jacob Posel's tweet-v5 recipe</a>, extended to seven formats and a personal voice. The repository holds the code and the steps. It does not include a trained model; you train your own.</p>
+  <p>Code and steps: <a href="https://github.com/shaunak1206/humanwriter">github.com/shaunak1206/humanwriter</a>. MIT license.</p>
+</footer>
+
+</div>
+<script>
+(function () {
+  "use strict";
+  // character limits, the same ones prepare_my_samples.py enforces
+  var LIMITS = { tweet: [35, 650], question: [12, 240], reply: [60, 1500], email: [40, 1300], paragraph: [120, 1800], essay: [500, 4800], story: [300, 4200] };
+  var AI_TELLS = /\bdelve\b|\btapestry\b|\bit'?s important to note\b|\bin today'?s\b|\bleverag|\bseamless|—/i;
+  var pieces = [];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function clean(t) {
+    return t.replace(/\r\n?/g, "\n").replace(/ /g, " ").replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function keyOf(t) { return t.toLowerCase().split(/\s+/).join(" "); }
+  function problem(p, seen) {
+    var lim = LIMITS[p.format], n = p.text.length;
+    if (seen[keyOf(p.text)]) return "Duplicate of an earlier piece.";
+    if (n < lim[0]) return "Too short for " + article(p.format) + ": " + n + " characters, needs " + lim[0] + ".";
+    if (n > lim[1]) return "Too long for " + article(p.format) + ": " + n + " characters, limit " + lim[1] + ". Split it, or file it as an essay.";
+    return "";
+  }
+  function article(f) { return (/^[aeiou]/.test(f) ? "an " : "a ") + f; }
+  function words(t) { return t.split(/\s+/).filter(Boolean).length; }
+
+  function render() {
+    var list = $("list"), seen = {}, good = 0, total = 0, formats = {};
+    list.textContent = "";
+    pieces.forEach(function (p, i) {
+      p.problem = problem(p, seen);
+      if (!p.problem) { seen[keyOf(p.text)] = true; good++; total += words(p.text); formats[p.format] = (formats[p.format] || 0) + 1; }
+      var li = document.createElement("li");
+      var f = document.createElement("span"); f.className = "fmt"; f.textContent = p.format;
+      var t = document.createElement("span"); t.className = "txt"; t.textContent = p.text.slice(0, 140);
+      var note = document.createElement("span");
+      if (p.problem) { note.className = "why"; note.textContent = p.problem; }
+      else {
+        note.className = "ok";
+        note.textContent = words(p.text) + " words" + (p.spark ? ", with your notes" : "") +
+          (AI_TELLS.test(p.text) ? ". Has a phrase or dash that AI text overuses. Keep it only if you wrote it yourself." : "");
+      }
+      t.appendChild(note);
+      var b = document.createElement("button"); b.type = "button"; b.textContent = "Remove";
+      b.setAttribute("aria-label", "Remove piece " + (i + 1));
+      b.addEventListener("click", function () { pieces.splice(i, 1); render(); });
+      li.appendChild(f); li.appendChild(t); li.appendChild(b);
+      list.appendChild(li);
+    });
+    $("empty").hidden = pieces.length > 0;
+    $("count").textContent = good === 0 ? "No usable pieces yet" : good + (good === 1 ? " usable piece, " : " usable pieces, ") + total.toLocaleString() + " words";
+    $("bar").style.width = Math.min(100, good / 40 * 100) + "%";
+    var kinds = Object.keys(formats), advice;
+    if (good === 0) advice = "Add a piece to start. Aim for 20 to 40.";
+    else if (good < 15) advice = "Thin so far. Under 15 pieces the model picks up little of your voice. " + (20 - good) + " more gets you to 20.";
+    else if (good < 20) advice = "Nearly there. " + (20 - good) + " more gets you into the tested range.";
+    else if (good <= 40) advice = "In the tested range.";
+    else if (good <= 120) advice = "Above the tested range. Likely fine, and likely a stronger voice.";
+    else advice = "Over 120 pieces starts to crowd out the general corpus. Consider keeping your best 60.";
+    if (good >= 10 && kinds.length === 1) advice += " Every piece is " + article(kinds[0]) + ". That works, but a second format such as emails gives a steadier result.";
+    $("advice").textContent = advice;
+    $("dl").disabled = good === 0;
+  }
+
+  function addPiece(format, text, spark) {
+    text = clean(text);
+    if (!text) return false;
+    pieces.push({ format: format, text: text, spark: (spark || "").trim() });
+    return true;
+  }
+  function showLimit() {
+    var lim = LIMITS[$("fmt").value];
+    $("limit").textContent = "Between " + lim[0].toLocaleString() + " and " + lim[1].toLocaleString() + " characters for " + article($("fmt").value) + ". One piece, one idea.";
+  }
+  function save(name, body, type) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([body], { type: type }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  $("fmt").addEventListener("change", showLimit);
+  $("add").addEventListener("click", function () {
+    if (addPiece($("fmt").value, $("text").value, $("spark").value)) {
+      $("text").value = ""; $("spark").value = "";
+      $("msg").textContent = "Added. Paste the next one.";
+      render(); $("text").focus();
+    } else {
+      $("msg").textContent = "Paste a piece of your writing first.";
+      $("text").focus();
+    }
+  });
+  function readFiles(files) {
+    var fmt = $("fmt").value, n = 0, left = files.length;
+    if (!left) return;
+    Array.prototype.forEach.call(files, function (file) {
+      var r = new FileReader();
+      r.onload = function () {
+        if (addPiece(fmt, String(r.result), "")) n++;
+        if (--left === 0) { $("msg").textContent = "Added " + n + (n === 1 ? " file." : " files."); render(); }
+      };
+      r.onerror = function () { if (--left === 0) render(); };
+      r.readAsText(file);
+    });
+  }
+  $("files").addEventListener("change", function (e) { readFiles(e.target.files); e.target.value = ""; });
+  var drop = $("drop");
+  ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function (e) { readFiles(e.dataTransfer.files); });
+
+  $("dl").addEventListener("click", function () {
+    var lines = pieces.filter(function (p) { return !p.problem; }).map(function (p) {
+      var o = { format: p.format, text: p.text };
+      if (p.spark) o.spark = p.spark;
+      return JSON.stringify(o);
+    });
+    save("samples.jsonl", lines.join("\n") + "\n", "application/x-ndjson");
+  });
+  function voiceReady() { $("dlv").disabled = !$("vname").value.trim(); }
+  $("vname").addEventListener("input", voiceReady);
+  $("dlv").addEventListener("click", function () {
+    var v = { name: $("vname").value.trim(), description: $("vdesc").value.trim(), weight: 3, banned_words: [], allow: [] };
+    save("voice.json", JSON.stringify(v, null, 2) + "\n", "application/json");
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll(".cmd button"), function (b) {
+    b.addEventListener("click", function () {
+      var text = b.previousElementSibling.textContent;
+      var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {});
+    });
+  });
+  window.addEventListener("beforeunload", function (e) { if (pieces.length) { e.preventDefault(); e.returnValue = ""; } });
+  showLimit(); render();
+})();
+</script>
+</body>
+</html>

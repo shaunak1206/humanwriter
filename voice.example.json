@@ -1,0 +1,7 @@
+{
+  "name": "Alex",
+  "description": "long plain sentences, repeats the key nouns instead of swapping in synonyms, few commas, plain transitions like Also and However, ends on a plain sentence",
+  "weight": 3,
+  "banned_words": [],
+  "allow": []
+}

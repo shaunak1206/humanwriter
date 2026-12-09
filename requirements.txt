@@ -1,0 +1,14 @@
+# Tested with Python 3.12 on macOS (Apple Silicon, 8 GB RAM). Versions are the ones the pipeline was run with.
+tinker>=0.41
+tinker-cookbook>=0.7
+torch>=2.4
+transformers>=4.48
+safetensors
+huggingface_hub
+sentencepiece
+tiktoken
+protobuf
+numpy
+pandas
+pyarrow
+mcp>=2.0

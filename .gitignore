@@ -1,0 +1,22 @@
+# secrets
+.env
+# your writing and your voice stay on your machine
+voice.json
+my_voice/*
+!my_voice/README.md
+# downloaded corpora and everything built from them (do not redistribute)
+corpora_raw/
+data/
+detector/
+detector_probe/
+# training runs hold your checkpoint paths and drafts
+runs/
+logs/
+.venv/
+__pycache__/
+*.pyc
+.mcp.lock
+.DS_Store
+.vercel
+.claude/
+.env.local
