@@ -241,4 +241,4 @@ This is a tool for writing in your own voice from your own notes. Where a class,
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The datasets and models it downloads keep their own licenses.
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The datasets and models it downloads keep their own licenses.

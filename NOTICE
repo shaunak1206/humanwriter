@@ -1,0 +1,3 @@
+voice_gate.py reimplements voice_gate_v5 from Jacob Posel's
+poseljacob/Inkling-2-Mini-tweet-v5 (MIT License), and the training recipe in
+train.py follows his train_writer_v5.py and polish_writer_v5_rest.py.
